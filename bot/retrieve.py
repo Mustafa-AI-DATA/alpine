@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from metadata_utils import extract_query_entities
+from metadata_utils import extract_query_entities, normalize_question
 
 
 def _as_dict_hit(m: Any) -> dict:
@@ -104,6 +104,7 @@ def _dedupe(hits: list[dict]) -> list[dict]:
 
 
 def retrieve(index, namespace: str, question: str, k: int = 8) -> tuple[list[dict], dict]:
+    question = normalize_question(question)
     entities = extract_query_entities(question)
     queries = _expand_queries(question, entities)
 

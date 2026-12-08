@@ -66,9 +66,43 @@ def detect_doc_type(source: str, text: str = "") -> str:
     return "general"
 
 
+def normalize_question(question: str) -> str:
+    """Light typo / shorthand normalization before intent parse."""
+    q = question.strip()
+    # Whole-phrase shorthands first (avoid stacked replacements)
+    phrase_fixes = [
+        (
+            r"\bcreate\s+a\s+gen(?:e)?ral\s+port\s+of\s+doc(?:s|uments?)?\s+arrival\b",
+            "create Pakistan pre-arrival document list draft",
+        ),
+        (
+            r"\bcreate\s+(?:a\s+)?(?:gen(?:e)?ral\s+)?(?:port\s+)?(?:of\s+)?(?:doc(?:s|uments?)?\s+)?arrival(?:\s+doc(?:s|uments?)?)?\b",
+            "create Pakistan pre-arrival document list draft",
+        ),
+        (
+            r"\bgen(?:e)?ral\s+port\s+(?:of\s+)?(?:doc(?:s|uments?)?\s+)?arrival\b",
+            "Pakistan pre-arrival document list",
+        ),
+        (r"\bport\s+arrival\s+doc(?:s|uments?)?\b", "Pakistan pre-arrival documents"),
+        (r"\barrival\s+doc(?:s|uments?)?\b", "pre-arrival documents"),
+        (r"\bdoc(?:s|uments?)?\s+for\s+arrival\b", "pre-arrival documents"),
+    ]
+    out = q
+    for pat, repl in phrase_fixes:
+        out2 = re.sub(pat, repl, out, flags=re.I)
+        if out2 != out:
+            out = out2
+            break
+    # Light single-token typos
+    out = re.sub(r"\bgenral\b", "general", out, flags=re.I)
+    out = re.sub(r"\bprearrival\b", "pre-arrival", out, flags=re.I)
+    out = re.sub(r"\bpre arrival\b", "pre-arrival", out, flags=re.I)
+    return out
+
+
 def extract_query_entities(question: str) -> dict:
     """Parse user question for vessels, ports, intent hints."""
-    q = question.strip()
+    q = normalize_question(question.strip())
     low = q.lower()
     vessels = detect_vessels(q)
     ports = detect_ports(q)
@@ -85,17 +119,23 @@ def extract_query_entities(question: str) -> dict:
     wants_prearrival = bool(
         re.search(
             r"\b(pre-?arrival|psw|fal|ship documents|document list|pakistan\s+call|"
-            r"pre\s*arrival\s+document)\b",
+            r"pre\s*arrival\s+document|arrival\s+documents?|port\s+arrival|"
+            r"general\s+.*arrival|docs?\s+for\s+(pakistan\s+)?(port\s+)?call)\b",
             low,
         )
     )
     wants_draft = bool(
         re.search(
             r"\b(draft\s+(an?\s+)?email|write\s+(an?\s+)?email|compose\s+(an?\s+)?email|email\s+draft|"
-            r"email\s+draft\s+taiyar|draft\s+taiyar|taiyar\s+karo|outbox|outlook\s+ke\s+liye)\b",
+            r"email\s+draft\s+taiyar|draft\s+taiyar|taiyar\s+karo|outbox|outlook\s+ke\s+liye|"
+            r"create\s+(an?\s+)?(email|draft|list|document)|make\s+(an?\s+)?(email|draft|list)|"
+            r"create\s+pakistan\s+pre-?arrival)\b",
             low,
         )
     )
+    # "create … arrival docs" without formal draft wording still means produce a list/draft
+    if wants_prearrival and re.search(r"\b(create|make|prepare|write|draft)\b", low):
+        wants_draft = True
     wants_calc = bool(
         re.search(
             r"\b(calculate|computation|how\s+much|total\s+(cost|rate)|step-?by-?step|"
