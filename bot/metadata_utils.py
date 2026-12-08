@@ -80,11 +80,20 @@ def normalize_question(question: str) -> str:
             "create Pakistan pre-arrival document list draft",
         ),
         (
+            r"\bcreate\s+(?:a\s+)?(?:gen(?:e)?ral\s+)?doc(?:s|uments?)?\s+(?:of\s+)?(?:port\s+)?arrival\b",
+            "create Pakistan pre-arrival document list draft",
+        ),
+        (
+            r"\bgen(?:e)?ral\s+(?:doc(?:s|uments?)?\s+(?:of\s+)?)?(?:port\s+)?arrival\b",
+            "Pakistan pre-arrival document list",
+        ),
+        (
             r"\bgen(?:e)?ral\s+port\s+(?:of\s+)?(?:doc(?:s|uments?)?\s+)?arrival\b",
             "Pakistan pre-arrival document list",
         ),
         (r"\bport\s+arrival\s+doc(?:s|uments?)?\b", "Pakistan pre-arrival documents"),
         (r"\barrival\s+doc(?:s|uments?)?\b", "pre-arrival documents"),
+        (r"\bdoc(?:s|uments?)?\s+(?:of\s+)?(?:port\s+)?arrival\b", "pre-arrival documents"),
         (r"\bdoc(?:s|uments?)?\s+for\s+arrival\b", "pre-arrival documents"),
     ]
     out = q

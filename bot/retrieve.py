@@ -77,6 +77,9 @@ def _expand_queries(question: str, entities: dict) -> list[str]:
         qs.append("spares clearance Karachi airport charges consignee documents")
     if entities.get("wants_prearrival"):
         qs.append("Pakistan call ship documents PSW FAL forms pre-arrival list")
+        qs.append("LIST OF SHIP DOCUMENTS FOR PAKISTAN CALL")
+        qs.append("Pre Arrival Docs Emails required ship documents Zhong Chang")
+        qs.append("Calling Pakistani Port List of Required Ship Documents")
     # de-dupe preserve order
     out, seen = [], set()
     for q in qs:
@@ -151,7 +154,20 @@ def retrieve(index, namespace: str, question: str, k: int = 8) -> tuple[list[dic
         "star" in (v or "").lower() for v in (entities.get("vessels") or [])
     )
     if not allow_star:
-        collected = [h for h in collected if not _is_star_chunk(h)]
+        non_star = [h for h in collected if not _is_star_chunk(h)]
+        # Pre-arrival lists often live in vessel trails; keep non-star first.
+        # If none, allow star pre_arrival chunks (answer must use [VESSEL NAME]).
+        if non_star:
+            collected = non_star
+        elif entities.get("wants_prearrival") or entities.get("wants_draft"):
+            collected = [
+                h
+                for h in collected
+                if (h.get("doc_type") or "") in ("pre_arrival", "document")
+                or "ship documents" in ((h.get("source") or "") + (h.get("text") or "")).lower()
+            ]
+        else:
+            collected = []
 
     # Prefer tariff/crewing/pre_arrival chunks when those intents are active
     preferred_types = set(entities.get("doc_types") or [])
@@ -164,17 +180,21 @@ def retrieve(index, namespace: str, question: str, k: int = 8) -> tuple[list[dic
     if entities.get("is_policy"):
         collected = []
 
-    # Draft / pre-arrival with empty pool after Star ban: retry topic search
+    # Draft / pre-arrival with empty pool: retry topic search (higher k to reach non-star packs)
     if not collected and (entities.get("wants_draft") or entities.get("wants_prearrival")):
         for q in (
+            "LIST OF SHIP DOCUMENTS FOR PAKISTAN CALL",
+            "Pre Arrival Docs Emails Zhong Chang required ship documents",
             "Pakistan call ship documents PSW FAL forms pre-arrival list",
             "pre-arrival mandatory documents for Pakistan port call",
-            "list of ship documents for Pakistan call",
         ):
-            collected.extend(_search_raw(index, namespace, q, top_k=8))
+            collected.extend(_search_raw(index, namespace, q, top_k=15))
         collected = _dedupe(collected)
         if not allow_star:
-            collected = [h for h in collected if not _is_star_chunk(h)]
+            non_star = [h for h in collected if not _is_star_chunk(h)]
+            collected = non_star or [
+                h for h in collected if (h.get("doc_type") or "") == "pre_arrival"
+            ]
 
     # Sort by score desc
     collected.sort(key=lambda h: h.get("score", 0), reverse=True)

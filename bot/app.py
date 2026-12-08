@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from flask import Flask, jsonify, render_template_string, request
+from flask import Flask, Response, jsonify, render_template_string, request
 from openai import OpenAI
 from pinecone import Pinecone
 
@@ -16,6 +16,7 @@ from config import (
     PINECONE_API_KEY,
     PINECONE_INDEX,
 )
+from docs_builder import build_prearrival_document, extract_upload_text, text_to_docx_bytes
 from metadata_utils import extract_query_entities
 from retrieve import retrieve
 from tariff import calculate_charges, detect_charge_types, format_calculation
@@ -321,13 +322,18 @@ PAGE = r"""
       color: var(--muted);
       font-size: 0.72rem;
     }
+    .composer-wrap {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: 0 8px 24px rgba(39,47,72,0.05);
+      padding: 0.55rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
     .composer {
       display: flex;
       gap: 0.65rem;
-      background: var(--panel);
-      border: 1px solid var(--line);
-      padding: 0.55rem;
-      box-shadow: 0 8px 24px rgba(39,47,72,0.05);
     }
     .composer input {
       flex: 1;
@@ -352,6 +358,36 @@ PAGE = r"""
     }
     .composer button:hover { background: var(--alpine-blue-deep); }
     .composer button:disabled { opacity: 0.6; cursor: wait; }
+    .upload-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      padding: 0 0.35rem 0.2rem;
+      border-top: 1px solid var(--line);
+      padding-top: 0.45rem;
+    }
+    .upload-row label {
+      font-size: 0.78rem;
+      color: var(--alpine-blue);
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .upload-row input[type=file] { font-size: 0.75rem; max-width: 100%; }
+    .upload-row .file-name { font-size: 0.72rem; color: var(--muted); }
+    .doc-actions { margin-top: 0.55rem; }
+    .doc-actions button {
+      border: 1px solid var(--alpine-blue);
+      background: #fff;
+      color: var(--alpine-blue);
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 0.78rem;
+      padding: 0.4rem 0.75rem;
+      cursor: pointer;
+      border-radius: 2px;
+    }
+    .doc-actions button:hover { background: var(--alpine-blue); color: #fff; }
     footer {
       background: var(--alpine-navy);
       padding: 1.1rem 1.4rem;
@@ -425,9 +461,16 @@ PAGE = r"""
       <p>Example: “Port Qasim berth fee for 25000 GRT, 3 days” · “On-signer mandatory documents”</p>
     </div>
     <div id="chat"></div>
-    <form class="composer" id="f">
-      <input id="q" placeholder="Ask Alpine Ops Assistant…" autocomplete="off" />
-      <button type="submit">Ask</button>
+    <form class="composer-wrap" id="f">
+      <div class="composer">
+        <input id="q" placeholder="Ask Alpine Ops Assistant…" autocomplete="off" />
+        <button type="submit">Ask</button>
+      </div>
+      <div class="upload-row">
+        <label for="file">Upload doc (pdf / docx / txt / eml)</label>
+        <input type="file" id="file" accept=".pdf,.docx,.txt,.md,.eml,.csv" />
+        <span class="file-name" id="fileName">optional — attach for this question</span>
+      </div>
     </form>
   </main>
 
@@ -493,7 +536,37 @@ PAGE = r"""
       return html;
     }
 
-    function add(role, text, sources) {
+    const fileInput = document.getElementById('file');
+    const fileName = document.getElementById('fileName');
+    let attachmentText = '';
+    let attachmentName = '';
+
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) {
+        attachmentText = '';
+        attachmentName = '';
+        fileName.textContent = 'optional — attach for this question';
+        return;
+      }
+      fileName.textContent = 'Reading ' + f.name + '…';
+      const fd = new FormData();
+      fd.append('file', f);
+      try {
+        const r = await fetch('/api/upload', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Upload failed');
+        attachmentText = data.text || '';
+        attachmentName = data.filename || f.name;
+        fileName.textContent = 'Attached: ' + attachmentName + ' (' + (data.chars || 0) + ' chars)';
+      } catch (err) {
+        attachmentText = '';
+        attachmentName = '';
+        fileName.textContent = 'Upload error: ' + err.message;
+      }
+    });
+
+    function add(role, text, sources, documentMeta) {
       const div = document.createElement('div');
       div.className = 'msg ' + role;
       if (role === 'bot') div.innerHTML = renderMarkdown(text);
@@ -504,11 +577,43 @@ PAGE = r"""
         s.textContent = 'Sources: ' + sources.join(' · ');
         div.appendChild(s);
       }
+      if (documentMeta && documentMeta.text) {
+        const actions = document.createElement('div');
+        actions.className = 'doc-actions';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = 'Download Word (.docx)';
+        b.addEventListener('click', async () => {
+          try {
+            const r = await fetch('/api/download-doc', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                title: documentMeta.title || 'Alpine Ops Document',
+                text: documentMeta.text,
+                filename: documentMeta.filename || 'Alpine_Ops_Document.docx'
+              })
+            });
+            if (!r.ok) throw new Error('Download failed');
+            const blob = await r.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = documentMeta.filename || 'Alpine_Ops_Document.docx';
+            a.click();
+            URL.revokeObjectURL(url);
+          } catch (err) {
+            alert(err.message);
+          }
+        });
+        actions.appendChild(b);
+        div.appendChild(actions);
+      }
       chat.appendChild(div);
       chat.scrollTop = chat.scrollHeight;
     }
 
-    add('bot', '**Ready.** Ask about port tariffs, crewing SOP, or pre-arrival docs — or tap a chip above.');
+    add('bot', '**Ready.** Ask about tariffs, crewing, or pre-arrival docs. You can also **upload a document** below, then ask.');
 
     document.querySelectorAll('.chip').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -521,18 +626,23 @@ PAGE = r"""
       e.preventDefault();
       const q = input.value.trim();
       if (!q) return;
-      add('user', q);
+      const shown = attachmentName ? (q + '\\n[Attached: ' + attachmentName + ']') : q;
+      add('user', shown);
       input.value = '';
       btn.disabled = true;
       try {
         const r = await fetch('/api/ask', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({question: q})
+          body: JSON.stringify({
+            question: q,
+            attachment_text: attachmentText || undefined,
+            attachment_name: attachmentName || undefined
+          })
         });
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || 'Request failed');
-        add('bot', data.answer, data.sources || []);
+        add('bot', data.answer, data.sources || [], data.document || null);
       } catch (err) {
         add('bot', 'Error: ' + err.message);
       } finally {
@@ -660,10 +770,60 @@ def health():
     return jsonify({"ok": True, "stage": 1, "index": PINECONE_INDEX})
 
 
+@app.post("/api/upload")
+def upload():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "file required"}), 400
+    raw = f.read()
+    if len(raw) > 8_000_000:
+        return jsonify({"error": "file too large (max 8MB)"}), 400
+    try:
+        text = extract_upload_text(f.filename, raw)
+    except Exception as e:
+        return jsonify({"error": f"Could not read file: {e}"}), 400
+    text = (text or "").strip()
+    if len(text) < 20:
+        return jsonify({"error": "No usable text found in file"}), 400
+    # Cap context size for Stage 1 ask
+    clipped = text[:12000]
+    return jsonify(
+        {
+            "ok": True,
+            "filename": f.filename,
+            "chars": len(clipped),
+            "text": clipped,
+        }
+    )
+
+
+@app.post("/api/download-doc")
+def download_doc():
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "Alpine Ops Document").strip()
+    text = (data.get("text") or "").strip()
+    filename = (data.get("filename") or "Alpine_Ops_Document.docx").strip()
+    if not text:
+        return jsonify({"error": "text required"}), 400
+    if not filename.lower().endswith(".docx"):
+        filename += ".docx"
+    try:
+        payload = text_to_docx_bytes(title, text)
+    except Exception as e:
+        return jsonify({"error": f"docx build failed: {e}"}), 500
+    return Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.post("/api/ask")
 def ask():
     data = request.get_json(silent=True) or {}
     question = (data.get("question") or "").strip()
+    attachment_text = (data.get("attachment_text") or "").strip()
+    attachment_name = (data.get("attachment_name") or "").strip()
     if not question:
         return jsonify({"error": "question required"}), 400
     if not PINECONE_API_KEY or not DEEPSEEK_API_KEY:
@@ -772,6 +932,31 @@ def ask():
 
     calc_text, calc_result = _maybe_tariff_calc(question, entities)
 
+    # Uploaded file becomes extra context for this turn only (not persisted ingest)
+    if attachment_text:
+        hits = [
+            {
+                "source": attachment_name or "uploaded_document",
+                "text": attachment_text,
+                "doc_type": "upload",
+                "vessel": "",
+                "port": "",
+                "score": 1.0,
+            }
+        ] + hits
+
+    # Build downloadable pre-arrival checklist when user asks to create/make a doc
+    document_meta = None
+    wants_doc_file = bool(
+        entities.get("wants_prearrival")
+        and (
+            entities.get("wants_draft")
+            or re.search(r"\b(create|make|prepare|generate|banao|banaye|download|docx|word)\b", qlow)
+        )
+    )
+    if wants_doc_file:
+        document_meta = build_prearrival_document(hits)
+
     # If we have a successful calculation and weak context, still answer from calc
     if calc_result and calc_result.get("ok") and (
         entities.get("wants_calc")
@@ -823,28 +1008,34 @@ def ask():
                 }
             )
 
+    if wants_doc_file and document_meta:
+        answer = (
+            "**DRAFT — not sent**\n\n"
+            f"**Document:** {document_meta['title']}\n\n"
+            + document_meta["text"]
+            + "\n\n**Tip:** Neeche **Download Word (.docx)** se file save kar sakte ho."
+        )
+        return jsonify(
+            {
+                "answer": answer,
+                "sources": document_meta.get("sources") or [],
+                "document": document_meta,
+                "stage": 1,
+            }
+        )
+
     if not hits and not calc_text:
         if entities.get("wants_draft"):
+            document_meta = build_prearrival_document([])
             return jsonify(
                 {
                     "answer": (
                         "**DRAFT — not sent**\n\n"
-                        "**Subject:** Pre-arrival documents — [VESSEL NAME] / Pakistan call\n\n"
-                        "**Body:**\n"
-                        "Dear Captain,\n\n"
-                        "Good day. Please find below the standard pre-arrival document checklist for the Pakistan call. "
-                        "Kindly send the complete set at the earliest so we may process formalities.\n\n"
-                        "- [Add itemised list from Alpine pre-arrival pack once available in index]\n"
-                        "- Crew list / passenger list (as applicable)\n"
-                        "- Certificates and statutory docs as per agent checklist\n\n"
-                        "Please confirm safe receipt.\n\n"
-                        "Thanks & Regards,\n"
-                        "[Your name] / Alpine Marine Services\n\n"
-                        "**Gap:** Detailed checklist chunk index se is turn retrieve nahi hui — "
-                        "ops apni standard Pakistan pre-arrival list paste kar le / ingest refresh karein. "
-                        "Vessel name intentional placeholder — aap ne vessel name nahi diya."
+                        + document_meta["text"]
+                        + "\n\n**Tip:** Download Word (.docx) available below."
                     ),
                     "sources": [],
+                    "document": document_meta,
                     "stage": 1,
                 }
             )
@@ -906,19 +1097,20 @@ def ask():
         if src and src not in sources:
             sources.append(src)
 
-    return jsonify(
-        {
-            "answer": answer,
-            "sources": sources[:6],
-            "calculation": calc_result,
-            "entities": {
-                "vessels": entities.get("vessels"),
-                "ports": entities.get("ports"),
-                "doc_types": entities.get("doc_types"),
-            },
-            "stage": 1,
-        }
-    )
+    payload = {
+        "answer": answer,
+        "sources": sources[:6],
+        "calculation": calc_result,
+        "entities": {
+            "vessels": entities.get("vessels"),
+            "ports": entities.get("ports"),
+            "doc_types": entities.get("doc_types"),
+        },
+        "stage": 1,
+    }
+    if document_meta:
+        payload["document"] = document_meta
+    return jsonify(payload)
 
 
 if __name__ == "__main__":
