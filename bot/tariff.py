@@ -151,7 +151,8 @@ def calculate_charges(
                 LineItem(
                     "Berth Fee",
                     amt,
-                    f"PQA ${PQA_BERTH_PER_GRT_DAY}/GRT/day × {grt} GRT × {days} days "
+                    f"PQA as-given berth rate ${PQA_BERTH_PER_GRT_DAY}/GRT/day "
+                    f"(not a KPT 'up to 5,000 GRT' slab) × {grt} GRT × {days} days "
                     f"= ${grt * PQA_BERTH_PER_GRT_DAY * days:.2f}, minimum ${PQA_BERTH_MIN}",
                 )
             )
@@ -286,8 +287,31 @@ def format_calculation(result: dict[str, Any]) -> str:
     if result.get("nrt") is not None:
         inputs += f", NRT={result['nrt']}"
     inputs += f", days={result['days']}"
+    names = {(item.get("name") or "").lower() for item in result.get("line_items") or []}
+    included = [item["name"] for item in result.get("line_items") or []]
+    has_sst_line = any("sales tax" in n or n.strip() == "sst" or "sst" in n for n in names)
+    if result.get("sst") and not has_sst_line:
+        included.append("Sindh Sales Tax 13%")
+    catalog = [
+        ("Berth Fee", "berth"),
+        ("Outer Anchorage Fee", "anchorage"),
+        ("Port Dues (per call)", "port dues"),
+        ("Pilotage", "pilotage"),
+        ("Tugs", "tug"),
+        ("Pipeline", "pipeline"),
+        ("Sindh Sales Tax 13%", "sst"),
+    ]
+    not_included = []
+    for label, key in catalog:
+        if key == "sst":
+            if not (result.get("sst") or has_sst_line):
+                not_included.append(label)
+            continue
+        if not any(key in n for n in names):
+            not_included.append(label)
+
     lines = [
-        f"**Estimated total: ${result['total']:.2f} USD** — {result['port']} "
+        f"**As-given estimate (not a final quote / PDA): ${result['total']:.2f} USD** — {result['port']} "
         f"(tariff effective {result['effective_date']}; inputs {inputs})",
         "",
         "**Breakdown**",
@@ -297,7 +321,16 @@ def format_calculation(result: dict[str, Any]) -> str:
     lines.append(f"- Subtotal: ${result['subtotal']:.2f}")
     if result.get("sst"):
         lines.append(f"- SST 13%: ${result['sst']:.2f}")
-    lines.append(f"- **Total: ${result['total']:.2f} USD**")
+    lines.append(f"- **As-given total: ${result['total']:.2f} USD**")
+    lines.append("")
+    lines.append("**Included in this estimate**")
+    for name in included:
+        lines.append(f"- {name}")
+    if not_included:
+        lines.append("")
+        lines.append("**Not included** (ask separately or confirm with ops)")
+        for name in not_included:
+            lines.append(f"- {name}")
     if result.get("notes"):
         lines.append("")
         lines.append("**Notes**")
@@ -305,7 +338,8 @@ def format_calculation(result: dict[str, Any]) -> str:
             lines.append(f"- {n}")
     lines.append("")
     lines.append(
-        "**Assumption:** estimate from published General Port Tariff; confirm with ops for PDA/final billing."
+        "**Disclaimer:** As-given rates from the published General Port Tariff sheet only — "
+        "**not** a final client quote or PDA. Confirm with ops before billing / client commitment."
     )
     lines.append(f"**Source:** {result['source']}")
     return "\n".join(lines)

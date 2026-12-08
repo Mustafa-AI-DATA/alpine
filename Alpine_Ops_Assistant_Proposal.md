@@ -156,61 +156,36 @@ Vectors are mathematical representations used for search — the live path is *r
 
 ---
 
-### 7. Commercial charges (proposed) — **PKR only**
+### 7. Commercial — start simple (**PKR**)
 
-**Billing currency: Pakistani Rupee (PKR).**  
-Pricing is kept **practical for a Karachi ops company** — enough to run the product properly, not inflated “AI buzz” numbers. Goal: Alpine can approve a **small first payment now**, use Stage 1, then unlock Stage 2–3 when MFA is ready.  
-Tax: **+ SST / sales tax as applicable** (separate on invoice).  
-Cloud AI API cost stays low (usage-based); see §6.
+Is stage pe Alpine se **sirf pehli payment** maangi ja rahi hai. Stage 2 / Stage 3 / monthly packages ki **detailed pricing baad mein** share ki jayegi — pehle team Stage 1 use kare, value feel kare, phir aage ka decide ho.
 
-#### A. First payment (to lock & continue) — ask this first
+#### Abhi sirf yeh
 
-| Item | Amount (PKR) | Against |
+| Item | Amount | |
 |---|---|---|
-| **Advance / first payment** | **Rs 75,000** | Stage 1 activation + 1st month retainer + roadmap kickoff |
-| Balance of Month 1 (if any) | — | Included in the Rs 75,000 for standard Stage 1 start |
+| **First payment / Stage 1 lock-in** | **Rs 100,000** | PKR only (+ SST/sales tax if applicable) |
 
-After this payment: Stage 1 stays live for Alpine ops; feedback cycle starts; Stage 2 planning begins once MFA is ON.
+#### Is Rs 100,000 ki wajah (kyun yeh amount)
 
-#### B. One-time setup when moving to email (PKR)
+1. **Stage 1 pehle se live hai** — Alpine-branded Ops Assistant, tariff calculator, grounded answers, email **draft-only** (demo: https://alpine-ops-bot.vercel.app).  
+2. **Build + setup cover** — docs/emails ka ingest, Pinecone vectors, DeepSeek/LLM wiring, UI, hosting setup jo pehle deliver ho chuka.  
+3. **Pehla mahina use + support** — ops team daily sawal / draft try kare; feedback fix; knowledge tweaks.  
+4. **API / platform seed cost** — vector search + chat usage is period ke liye is advance mein absorb.  
+5. **Risk Alpine ke favour mein** — badi Stage 2–3 bill abhi nahi; pehle product haath mein, phir MFA ke baad email-live ka alag commercial.
 
-| Item | Scope | Proposed (PKR) |
-|---|---|---|
-| **Stage 1 build** (already delivered) | RAG, tariff calc, Alpine UI, hosting | **Included** (covered via first payment / Stage 1 retainer) |
-| **Stage 2 integration** | Mailbox OAuth, approve-to-send, audit log | **Rs 150,000 – 200,000** |
-| **Stage 3 automation** | Per-email assist, rules, confidence gates, digest | **Rs 200,000 – 275,000** |
-| **Stage 2 + 3 together** (bundle) | Both setups if approved in one go | **Rs 320,000 – 425,000** *(save vs buying separate)* |
+#### Abhi kya milta hai (is 100k ke against)
 
-#### C. Monthly retainer — PKR / month
+- Stage 1 access (internal Q&A + drafts, no client auto-send)  
+- Light support / ingest refresh as agreed  
+- Roadmap alignment for Stage 2–3 (MFA + mailbox) — **bina Stage 2–3 price lock kiye**
 
-| Package | Includes | Proposed / month (PKR) |
-|---|---|---|
-| **Ops Desk — Stage 1** | Hosted bot, light ingest updates, support | **Rs 40,000 – 50,000** |
-| **Mailbox Assist — Stage 2** | Stage 1 + 1 mailbox + approve-to-send | **Rs 65,000 – 85,000** |
-| **Live Mail Ops — Stage 3** | Stage 2 + in-scope every-email assist + monthly tuning | **Rs 95,000 – 125,000** |
+#### Aage ka commercial (baad mein)
 
-*Suggested start:* **Rs 45,000 / month** Stage 1 after the Rs 75,000 first payment (first month folded into advance as above).
+Stage 2 (mailbox + approve-to-send) aur Stage 3 (har email pe assist) ki **setup / monthly rates is document mein fix nahi** kiye gaye.  
+Alpine jab Stage 1 use karke comfortable ho aur Two-Step Verification ON kare, tab **alag short commercial** denge — numbers us waqt volume aur mailbox count pe set honge.
 
-#### D. Usage / extras (PKR) — keep light
-
-| Item | Proposed (PKR) |
-|---|---|
-| AI API (Pinecone + LLM) | Usually **inside retainer**; if heavy use, cap **Rs 15,000 – 25,000 / month** extra |
-| Extra mailbox | **+ Rs 15,000 / month** |
-| Extra named user seat | **+ Rs 3,000 / month** |
-| Big PST re-ingest | **Rs 25,000 – 40,000** per major load |
-| New tariff / SOP pack wiring | **Rs 15,000 – 25,000** |
-| Ops training (2 hrs) | **Rs 15,000** |
-
-#### E. Simple year picture (honest, closable)
-
-| Path | Rough Year-1 (PKR) |
-|---|---|
-| **Stage 1 only** (12 × ~45k) | **~5.5 – 6 lakh** |
-| **+ Stage 2** (setup ~1.75 lakh + higher retainer part-year) | **~8 – 10 lakh** |
-| **Full Stage 1→3** (bundle setup + Stage 3 retainer) | **~15 – 18 lakh** — not 9 lakh *per setup line* |
-
-**Commercial ask in the meeting:** approve **Rs 75,000 first payment** → continue Stage 1 → enable MFA → then Stage 2 quote at **~1.5–2 lakh** setup when ready.
+**Meeting ask:** pehle **Rs 100,000** approve / transfer → Stage 1 continue → baqi baad mein.
 
 ---
 
@@ -238,10 +213,9 @@ After this payment: Stage 1 stays live for Alpine ops; feedback cycle starts; St
 
 | Step | Action | Timing |
 |---|---|---|
-| **Now** | Approve **Rs 75,000 first payment** → Stage 1 live use on https://alpine-ops-bot.vercel.app | This meeting / this week |
-| **Model choice** | Prefer **OpenAI / Gemini (or DeepSeek) + Pinecone**; local LLM only if IT mandates | With first payment |
-| **Step 1 of 2** | Enable **Two-Step Verification**; Stage 2 setup **~Rs 1.5–2 lakh** + approve-to-send | After MFA |
-| **Step 2 of 2** | Stage 3 — every in-scope email (**~Rs 2–2.75 lakh** setup, or bundle) | After Stage 2 stable |
+| **Now** | Approve **Rs 100,000** first payment → Stage 1 use on https://alpine-ops-bot.vercel.app | This meeting / this week |
+| **Model choice** | Prefer cloud LLM + Pinecone (see §6); local LLM only if IT mandates | With first payment |
+| **Next** | Enable **Two-Step Verification**; Stage 2–3 scope + pricing **baad mein** (alag commercial) | After Stage 1 comfort + MFA |
 
 ---
 

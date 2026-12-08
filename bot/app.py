@@ -16,6 +16,7 @@ from config import (
     PINECONE_API_KEY,
     PINECONE_INDEX,
 )
+from metadata_utils import extract_query_entities
 from retrieve import retrieve
 from tariff import calculate_charges, detect_charge_types, format_calculation
 
@@ -38,6 +39,12 @@ HARD RULES:
 8. If asked to send to a client, refuse send and offer a draft instead.
 9. Multi-parameter questions: address each parameter (port, GRT, days, charge type) explicitly.
 10. Do not open with filler ("Sure!", "Certainly", "Based on the available data…"). Lead with the answer.
+11. TARIFF SAFETY (critical):
+    - Never call a tariff figure a **final quote**, PDA, or client billing amount. Call it an **as-given rate / estimate** from the published sheet (or Calculation).
+    - Always state what is **included** vs **not included** (e.g. if only berth fee: say pilotage, port dues, tugs, anchorage, and/or SST are **not** in that line unless the Calculation added them).
+    - Do **not** apply a Context line labelled "up to 5,000 GRT" (or any other slab) to a different GRT the user asked about. If Calculation gives PQA berth at $0.08/GRT/day for 25,000 GRT, do not say "up to 5,000 GRT".
+    - If Context slab language conflicts with Calculation, **Calculation wins**; note the Context slab only if it matches the asked GRT.
+    - End tariff answers with: confirm with ops for PDA / final billing — surprise-free wording.
 
 ANSWER STYLE (always):
 - Tone: professional maritime ops — clear, direct, scannable. Short sentences.
@@ -47,11 +54,11 @@ ANSWER STYLE (always):
   3) **Assumptions / gaps** — only if something is missing or estimated (one short line each).
   4) **Source** — filename(s) only.
 - Use markdown: **bold** key figures and section labels; `-` bullets; blank line between sections.
-- Tariff / cost replies: put **Estimated total** near the top, then breakdown bullets with amounts, then notes.
+- Tariff / cost replies: label **As-given estimate (not final quote)** near the top; then breakdown; then **Included / Not included**; then confirm-with-ops note.
 - Document / SOP lists: group by category if Context does; do not dump unrelated email narrative.
 - Email drafts: label **DRAFT — not sent**, then Subject + body ready to paste. No commentary wrapping the draft.
 - If Context is partial: answer what is known first, then list what is still needed — never refuse the whole question when part is answerable.
-- Keep replies under ~180 words unless the user asked for a full draft or long checklist.
+- Keep replies under ~200 words unless the user asked for a full draft or long checklist.
 """
 
 PAGE = r"""
@@ -633,7 +640,11 @@ def _build_user_prompt(question: str, hits: list[dict], entities: dict, calc_tex
         )
     if entities.get("wants_calc") or entities.get("wants_tariff"):
         blocks.append(
-            "Tariff reply: put Estimated total first, then breakdown bullets, then notes/source."
+            "Tariff reply: label as **As-given estimate (not final quote/PDA)**; "
+            "put total first; breakdown; Included vs Not included "
+            "(pilotage / port dues / tugs / anchorage / SST if missing); "
+            "never apply an 'up to 5,000 GRT' Context line to a different GRT; "
+            "Calculation block wins over Context slab wording; end with confirm-with-ops."
         )
     blocks.append(f"Question: {question}")
     return "\n\n".join(blocks)
@@ -727,10 +738,15 @@ def ask():
             }
         )
 
+    hits: list[dict] = []
+    retrieve_error: str | None = None
     try:
         hits, entities = retrieve(get_index(), NAMESPACE, question, k=8)
     except Exception as e:
-        return jsonify({"error": f"Pinecone retrieve failed: {e}. Run ingest.py first."}), 500
+        # Network/DNS to Pinecone can fail — still answer tariff calc from local rules.
+        retrieve_error = str(e)
+        entities = extract_query_entities(question)
+        hits = []
 
     calc_text, calc_result = _maybe_tariff_calc(question, entities)
 
@@ -748,7 +764,17 @@ def ask():
                     "tariiff" in src.lower() or "tariff" in src.lower()
                 ):
                     sources.append(src)
-            # Optionally enrich with LLM phrasing but keep numbers from calc
+            # If Pinecone is down, skip LLM enrich — return calculator text (meeting-safe)
+            if retrieve_error:
+                return jsonify(
+                    {
+                        "answer": calc_text or "Calculation completed.",
+                        "sources": sources[:5],
+                        "calculation": calc_result,
+                        "stage": 1,
+                        "note": "Answered from local tariff rules (vector index temporarily unreachable).",
+                    }
+                )
             try:
                 completion = get_llm().chat.completions.create(
                     model=CHAT_MODEL,
@@ -762,7 +788,6 @@ def ask():
                     temperature=0.1,
                 )
                 answer = (completion.choices[0].message.content or "").strip()
-                # Safety: if model still hedges "no data", fall back to calc text
                 if re.search(r"not (available|in (the )?(data|record|context))|do not have", answer.lower()):
                     answer = calc_text or answer
             except Exception:
@@ -796,6 +821,21 @@ def ask():
                         "**Gap:** Detailed checklist chunk index se is turn retrieve nahi hui — "
                         "ops apni standard Pakistan pre-arrival list paste kar le / ingest refresh karein. "
                         "Vessel name intentional placeholder — aap ne vessel name nahi diya."
+                    ),
+                    "sources": [],
+                    "stage": 1,
+                }
+            )
+        if retrieve_error:
+            return jsonify(
+                {
+                    "answer": (
+                        "**Direct answer:** Vector index (Pinecone) abhi reachable nahi — "
+                        "is sawal ke liye docs retrieve nahi ho sake.\n\n"
+                        "**Details**\n"
+                        "- Tariff GRT/days wale sawal local calculator se ab bhi chal sakte hain.\n"
+                        "- Docs/SOP/draft ke liye network / Pinecone check karein, phir dobara try karein.\n\n"
+                        f"**Tech:** {retrieve_error}"
                     ),
                     "sources": [],
                     "stage": 1,
