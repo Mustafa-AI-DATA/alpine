@@ -669,7 +669,29 @@ def ask():
     if not PINECONE_API_KEY or not DEEPSEEK_API_KEY:
         return jsonify({"error": "API keys missing in .env"}), 500
 
-    qlow = question.lower()
+    qlow = question.lower().strip()
+
+    # Greetings / small talk — never hit the empty-index error path
+    if re.fullmatch(
+        r"(hi|hii|hello|hey|salam|salaam|assalam\s*o?\s*alaikum|asalam\s*o?\s*alaikum|"
+        r"good\s*(morning|afternoon|evening)|thanks|thank\s*you|ok|okay|test|"
+        r"who\s*are\s*you|what\s*can\s*you\s*do|\?+)",
+        qlow,
+    ) or len(qlow) <= 2:
+        return jsonify(
+            {
+                "answer": (
+                    "**Ready.** Main Alpine Marine **Ops Assistant** (Stage 1) hoon.\n\n"
+                    "**Aap pooch sakte hain:**\n"
+                    "- Port Qasim / KPT **tariff** (GRT + days ke sath — as-given estimate, final PDA nahi)\n"
+                    "- Crewing SOP / on-signer documents\n"
+                    "- Pakistan **pre-arrival** docs + **email draft** (send nahi — draft only)\n\n"
+                    "**Example:** `Port Qasim berth fee for 25000 GRT, 3 days`"
+                ),
+                "sources": [],
+                "stage": 1,
+            }
+        )
 
     # Capability: can you send? (even if the sentence also mentions "draft")
     if re.search(
@@ -843,7 +865,15 @@ def ask():
             )
         return jsonify(
             {
-                "answer": "No indexed data found for this query. Run python ingest.py, or rephrase with port/vessel/topic.",
+                "answer": (
+                    "**Direct answer:** Is sawal ke liye indexed docs se clear match nahi mila.\n\n"
+                    "**Try:**\n"
+                    "- Port + topic: e.g. `Port Qasim berth fee for 25000 GRT, 3 days`\n"
+                    "- Crewing: `On-signer mandatory documents`\n"
+                    "- Draft: `Draft email with Pakistan pre-arrival document list`\n\n"
+                    "Short greetings (hi/hello) ke liye seedha help menu aata hai — "
+                    "ops sawal mein port/tariff/docs words use karein."
+                ),
                 "sources": [],
                 "stage": 1,
             }
